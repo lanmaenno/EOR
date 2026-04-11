@@ -1,10 +1,160 @@
 <!DOCTYPE html>
-<html>
+<html lang="ko">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EOR - 배식조 자동 편성 시스템</title>
+    <style>
+        :root { --primary: #2c3e50; --accent: #3498db; --bg: #f4f7f6; }
+        body { font-family: 'Pretendard', sans-serif; background: var(--bg); margin: 0; padding: 20px; color: var(--primary); }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1, h2 { border-bottom: 2px solid var(--accent); padding-bottom: 10px; }
+        .section { margin-bottom: 30px; }
+        input, select, button { padding: 10px; margin: 5px 0; border-radius: 6px; border: 1px solid #ddd; }
+        button { background: var(--accent); color: white; border: none; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #2980b9; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: center; }
+        th { background: #f8f9fa; }
+        .token-area { background: #eee; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .status { font-size: 0.9em; color: #666; margin-top: 5px; }
+    </style>
 </head>
 <body>
-    <h1>EOR 웹사이트가 성공적으로 개설되었습니다!</h1>
-    <p>외부 프로그램 없이 깃허브 사이트만으로 만들었어요.</p>
+
+<div class="container">
+    <h1>🍱 EOR 배식조 편성 프로그램</h1>
+
+    <div class="token-area">
+        <h3>🔐 관리자 인증</h3>
+        <input type="password" id="ghToken" placeholder="GitHub Personal Access Token 입력">
+        <input type="text" id="issueNo" placeholder="이슈 번호 (예: 1)" style="width: 80px;">
+        <button onclick="loadData()">데이터 불러오기</button>
+        <p id="authStatus" class="status">데이터를 불러오려면 토큰이 필요합니다.</p>
+    </div>
+
+    <div class="section">
+        <h2>👥 인원 관리</h2>
+        <div id="inputForm">
+            <input type="text" id="name" placeholder="이름">
+            <select id="rank">
+                <option value="이병">이병</option>
+                <option value="일병">일병</option>
+                <option value="상병">상병</option>
+                <option value="병장">병장</option>
+            </select>
+            <input type="text" id="note" placeholder="열외 사유 (없으면 비움)">
+            <button onclick="addMember()">인원 추가</button>
+        </div>
+        <table id="memberTable">
+            <thead>
+                <tr>
+                    <th>계급</th>
+                    <th>이름</th>
+                    <th>열외 정보</th>
+                    <th>관리</th>
+                </tr>
+            </thead>
+            <tbody id="memberList"></tbody>
+        </table>
+        <br>
+        <button onclick="saveData()" style="background: #27ae60;">💾 변경사항 저장 (GitHub)</button>
+    </div>
+
+    <div class="section">
+        <h2>📅 배식조 자동 편성</h2>
+        <p>규칙: 하루 3회 (토요일은 조식 제외 2회) / 총 20회</p>
+        <button onclick="generateSchedule()" style="width: 100%; height: 50px; font-weight: bold;">🪄 배식조 생성하기</button>
+        <div id="scheduleResult"></div>
+    </div>
+</div>
+
+<script>
+    let members = [];
+    const owner = "본인아이디"; // 본인의 깃허브 아이디로 수정하세요
+    const repo = "EOR";
+
+    // GitHub 데이터 불러오기
+    async function loadData() {
+        const token = document.getElementById('ghToken').value;
+        const num = document.getElementById('issueNo').value;
+        if(!token || !num) return alert("토큰과 이슈 번호를 입력하세요.");
+
+        try {
+            const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${num}`, {
+                headers: { 'Authorization': `token ${token}` }
+            });
+            const data = await res.json();
+            if(data.body) {
+                members = JSON.parse(data.body);
+                renderMembers();
+                document.getElementById('authStatus').innerText = "✅ 연결 성공: 데이터를 불러왔습니다.";
+            }
+        } catch(e) {
+            alert("불러오기 실패! 토큰이나 설정을 확인하세요.");
+        }
+    }
+
+    // GitHub 데이터 저장하기
+    async function saveData() {
+        const token = document.getElementById('ghToken').value;
+        const num = document.getElementById('issueNo').value;
+        
+        try {
+            await fetch(`https://api.github.com/repos/${owner}/${repo}/issues/${num}`, {
+                method: 'PATCH',
+                headers: { 'Authorization': `token ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ body: JSON.stringify(members) })
+            });
+            alert("저장 완료!");
+        } catch(e) {
+            alert("저장 실패!");
+        }
+    }
+
+    function addMember() {
+        const name = document.getElementById('name').value;
+        const rank = document.getElementById('rank').value;
+        const note = document.getElementById('note').value;
+        if(!name) return;
+        members.push({ name, rank, note });
+        renderMembers();
+    }
+
+    function deleteMember(index) {
+        members.splice(index, 1);
+        renderMembers();
+    }
+
+    function renderMembers() {
+        const list = document.getElementById('memberList');
+        list.innerHTML = members.map((m, i) => `
+            <tr>
+                <td>${m.rank}</td>
+                <td>${m.name}</td>
+                <td>${m.note || '-'}</td>
+                <td><button onclick="deleteMember(${i})" style="background:#e74c3c">삭제</button></td>
+            </tr>
+        `).join('');
+    }
+
+    // 배식조 생성 로직
+    function generateSchedule() {
+        if(members.length < 4) return alert("최소 4명 이상의 인원이 필요합니다.");
+        
+        let available = members.filter(m => !m.note); // 열외 없는 사람만
+        let resultHtml = `<table><tr><th>회차</th><th>인원</th></tr>`;
+        
+        // 간단한 셔플 및 4명씩 20회 배정
+        for(let i = 1; i <= 20; i++) {
+            let shuffled = [...available].sort(() => Math.random() - 0.5);
+            let team = shuffled.slice(0, 4).map(m => m.name).join(', ');
+            resultHtml += `<tr><td>${i}회차</td><td>${team}</td></tr>`;
+        }
+        resultHtml += `</table>`;
+        document.getElementById('scheduleResult').innerHTML = resultHtml;
+    }
+</script>
+
 </body>
 </html>
